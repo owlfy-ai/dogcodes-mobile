@@ -1300,5 +1300,15 @@
   "连接超时": "Tiempo de conexión agotado",
   "服务器断开了连接": "El servidor cerró la conexión",
   "连接失败": "Error de conexión",
-  "退出示例后，即可连接你自己的电脑": "Sal del ejemplo para conectar tu propio ordenador"
+  "退出示例后，即可连接你自己的电脑": "Sal del ejemplo para conectar tu propio ordenador",
+  "模拟器": "Simulador",
+  "选择模拟器": "Elige un simulador",
+  "模拟器未能完成操作。": "El simulador no pudo completar la acción.",
+  "请更新电脑端以使用模拟器。": "Actualiza la aplicación de escritorio para usar simuladores.",
+  "启动模拟器": "Iniciar simulador",
+  "接管模拟器": "Tomar el control",
+  "主屏幕": "Inicio",
+  "最近使用的应用": "Aplicaciones recientes",
+  "旋转屏幕": "Girar pantalla",
+  "交还给 Agent": "Devolver al agente"
 }

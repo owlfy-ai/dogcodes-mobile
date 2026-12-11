@@ -1300,5 +1300,15 @@
   "连接超时": "Tempo de conexão esgotado",
   "服务器断开了连接": "O servidor encerrou a conexão",
   "连接失败": "Falha na conexão",
-  "退出示例后，即可连接你自己的电脑": "Saia do exemplo para conectar seu próprio computador"
+  "退出示例后，即可连接你自己的电脑": "Saia do exemplo para conectar seu próprio computador",
+  "模拟器": "Simulador",
+  "选择模拟器": "Escolha um simulador",
+  "模拟器未能完成操作。": "O simulador não conseguiu concluir a ação.",
+  "请更新电脑端以使用模拟器。": "Atualize o aplicativo para computador para usar simuladores.",
+  "启动模拟器": "Iniciar simulador",
+  "接管模拟器": "Assumir controle",
+  "主屏幕": "Início",
+  "最近使用的应用": "Apps recentes",
+  "旋转屏幕": "Girar tela",
+  "交还给 Agent": "Devolver ao agente"
 }

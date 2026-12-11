@@ -1296,5 +1296,15 @@
   "连接超时": "Connessione scaduta",
   "服务器断开了连接": "Il server ha chiuso la connessione",
   "连接失败": "Connessione non riuscita",
-  "退出示例后，即可连接你自己的电脑": "Esci dall’esempio per collegare il tuo computer"
+  "退出示例后，即可连接你自己的电脑": "Esci dall’esempio per collegare il tuo computer",
+  "模拟器": "Simulatore",
+  "选择模拟器": "Scegli un simulatore",
+  "模拟器未能完成操作。": "Il simulatore non ha completato l’azione.",
+  "请更新电脑端以使用模拟器。": "Aggiorna l’app desktop per usare i simulatori.",
+  "启动模拟器": "Avvia il simulatore",
+  "接管模拟器": "Prendi il controllo",
+  "主屏幕": "Home",
+  "最近使用的应用": "App recenti",
+  "旋转屏幕": "Ruota lo schermo",
+  "交还给 Agent": "Restituisci all’agente"
 }

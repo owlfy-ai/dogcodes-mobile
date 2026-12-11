@@ -1300,5 +1300,15 @@
   "连接超时": "Connection timed out",
   "服务器断开了连接": "Server closed the connection",
   "连接失败": "Connection failed",
-  "退出示例后，即可连接你自己的电脑": "Exit the example to connect your own computer"
+  "退出示例后，即可连接你自己的电脑": "Exit the example to connect your own computer",
+  "模拟器": "Simulator",
+  "选择模拟器": "Choose a simulator",
+  "模拟器未能完成操作。": "The simulator couldn’t complete the action.",
+  "请更新电脑端以使用模拟器。": "Update the desktop app to use simulators.",
+  "启动模拟器": "Start simulator",
+  "接管模拟器": "Take control",
+  "主屏幕": "Home",
+  "最近使用的应用": "Recent apps",
+  "旋转屏幕": "Rotate screen",
+  "交还给 Agent": "Return to Agent"
 }
