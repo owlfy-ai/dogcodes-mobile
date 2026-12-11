@@ -1301,6 +1301,7 @@
   "模拟器": "Simulator",
   "选择模拟器": "Simulator auswählen",
   "模拟器未能完成操作。": "Der Simulator konnte die Aktion nicht abschließen.",
+  "另一个会话正在操作此模拟器。": "Eine andere Unterhaltung steuert diesen Simulator.",
   "请更新电脑端以使用模拟器。": "Aktualisiere die Desktop-App, um Simulatoren zu nutzen.",
   "启动模拟器": "Simulator starten",
   "接管模拟器": "Steuerung übernehmen",

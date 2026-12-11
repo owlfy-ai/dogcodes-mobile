@@ -5,29 +5,37 @@ import 'dart:typed_data';
 import 'package:dogcodes_app/l10n/strings.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/host_api.dart';
+import '../../core/host_hub.dart';
+import '../../core/pc_api.dart' show uuid;
 import '../../ui/widgets.dart';
+import 'workspace_connection.dart';
 
 typedef Json = Map<String, dynamic>;
 
 class DevicePage extends StatefulWidget {
-  const DevicePage({super.key, required this.link, required this.taskId});
+  const DevicePage({super.key, required this.host, required this.taskId});
 
-  final HostApi link;
+  final HostState host;
   final String taskId;
 
   @override
   State<DevicePage> createState() => _DevicePageState();
 }
 
-class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
+class _DevicePageState extends State<DevicePage>
+    with WidgetsBindingObserver, WorkspaceConnection<DevicePage> {
   final List<Json> _devices = [];
+  final _controlOwner = uuid();
+  HostLink? _link;
   Json? _selected;
   Uint8List? _image;
   String? _version, _error, _pollError;
   int _width = 1, _height = 1, _epoch = 0;
   bool _loading = true, _supported = true, _busy = false, _active = true;
-  bool _agentEnabled = false, _manual = false, _tookControl = false;
+  bool _agentEnabled = false, _manual = false, _controlBlocked = false;
+  bool _claimedControl = false;
+  Future<void>? _controlRequest;
+  Object? _pollToken;
   int? _pointer;
   Offset? _start;
   DateTime? _nextList;
@@ -38,10 +46,10 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   Json? get _device =>
       _devices.where((item) => _key(item) == _key(_selected)).firstOrNull;
-  bool get _canInput => !_agentEnabled || _manual;
+  bool get _canInput => !_controlBlocked && (!_agentEnabled || _manual);
 
-  Future<dynamic> _call(String type, [Json values = const {}]) =>
-      widget.link.call('phone_use', [
+  Future<dynamic> _call(HostLink link, String type, [Json values = const {}]) =>
+      link.call('phone_use', [
         widget.taskId,
         {'type': type, ...values},
       ]);
@@ -50,14 +58,45 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_connect());
+  }
+
+  @override
+  HostState get workspaceHost => widget.host;
+
+  @override
+  void didChangeDependencies() {
+    final previousHub = workspaceHub;
+    super.didChangeDependencies();
+    if (previousHub != workspaceHub) onWorkspaceConnectionChanged();
+  }
+
+  @override
+  void onWorkspaceConnectionChanged() {
+    final link = workspaceHost.online ? workspaceHost.link : null;
+    final epoch = ++_epoch;
+    _link = link;
+    _timer?.cancel();
+    _pollToken = null;
+    _nextList = null;
+    _devices.clear();
+    _session(const {});
+    _width = _height = 1;
+    _error = _pollError = null;
+    _busy = false;
+    _loading = link != null;
+    _supported = false;
+    if (link != null) unawaited(_connect(link, epoch));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    if (_tookControl) unawaited(_release());
+    final link = _link;
+    final request = _controlRequest;
+    if (link != null && (_claimedControl || request != null)) {
+      unawaited(_release(link, request));
+    }
     super.dispose();
   }
 
@@ -71,26 +110,31 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _release() async {
+  Future<void> _release(HostLink link, Future<void>? request) async {
     try {
-      await _call('manual', {'enabled': false});
+      await request;
+      await _call(link, 'manual', {'enabled': false, 'owner': _controlOwner});
     } catch (_) {
       // The user can return control to the agent after reconnecting.
     }
   }
 
-  Future<void> _connect() async {
+  bool _current(int epoch) => mounted && epoch == _epoch;
+
+  Future<void> _connect(HostLink link, int epoch) async {
     try {
-      final caps = await widget.link.call('remote_capabilities', null);
-      if (!mounted) return;
-      _supported =
-          caps is Map &&
-          caps['workspaceMethods'] is List &&
-          (caps['workspaceMethods'] as List).contains('phone_use');
-      setState(() => _loading = false);
+      final caps = await link.call('remote_capabilities', null);
+      if (!_current(epoch)) return;
+      setState(() {
+        _supported =
+            caps is Map &&
+            caps['workspaceMethods'] is List &&
+            (caps['workspaceMethods'] as List).contains('phone_use');
+        _loading = false;
+      });
       if (_supported) await _poll();
     } catch (_) {
-      if (mounted) {
+      if (_current(epoch)) {
         setState(() {
           _error = tr("连接超时，请检查网络后重试。");
           _loading = false;
@@ -101,27 +145,37 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   void _session(dynamic state) {
     if (state is! Map) return;
-    if (_key(_selected) != _key(state['selected'])) {
+    if (state['selected'] == null ||
+        _key(_selected) != _key(state['selected'])) {
       _image = null;
       _version = null;
+      _pointer = null;
+      _start = null;
     }
     _selected = state['selected'] is Map
         ? Map<String, dynamic>.from(state['selected'] as Map)
         : null;
     _agentEnabled = state['agentEnabled'] == true;
     _manual = state['manual'] == true;
+    _controlBlocked = state['controlBlocked'] == true;
   }
 
-  bool _polling = false;
   Future<void> _poll() async {
-    if (!mounted || !_active || _polling) return;
-    _polling = true;
+    final link = _link;
+    if (!mounted ||
+        !_active ||
+        !_supported ||
+        link == null ||
+        _pollToken != null) {
+      return;
+    }
+    final token = _pollToken = Object();
     final epoch = _epoch;
     try {
       final now = DateTime.now();
       if (!_busy && (_nextList == null || !_nextList!.isAfter(now))) {
-        final inventory = await _call('list') as Map;
-        if (!mounted || epoch != _epoch) return;
+        final inventory = await _call(link, 'list') as Map;
+        if (!_current(epoch)) return;
         setState(() {
           _devices
             ..clear()
@@ -136,9 +190,9 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       }
       if (!_busy && _device?['ready'] == true && _active) {
         final frame =
-            await _call('frame', {'previous': _version, 'preview': true})
+            await _call(link, 'frame', {'previous': _version, 'preview': true})
                 as Map;
-        if (!mounted || epoch != _epoch) return;
+        if (!_current(epoch)) return;
         if (_key(frame['device']) == _key(_selected) &&
             frame['image'] is String) {
           final bytes = base64Decode(frame['image'] as String);
@@ -150,48 +204,64 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
           });
         }
       }
-      if (mounted && epoch == _epoch && _pollError != null) {
+      if (_current(epoch) && _pollError != null) {
         setState(() => _pollError = null);
       }
     } catch (_) {
-      if (mounted && epoch == _epoch) {
+      if (_current(epoch)) {
         setState(() => _pollError = tr("模拟器未能完成操作。"));
       }
     } finally {
-      _polling = false;
-      if (mounted && _active) {
-        _timer?.cancel();
-        _timer = Timer(const Duration(milliseconds: 240), _poll);
+      if (identical(_pollToken, token)) {
+        _pollToken = null;
+        if (mounted && _active) {
+          _timer?.cancel();
+          _timer = Timer(const Duration(milliseconds: 240), _poll);
+        }
       }
     }
   }
 
   Future<void> _operate(String type, [Json data = const {}]) async {
-    if (_busy) return;
-    ++_epoch;
+    final link = _link;
+    if (_busy || !_supported || link == null) return;
+    final epoch = ++_epoch;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final result = await _call(type, data);
-      if (!mounted) return;
+      final result = await _call(link, type, data);
+      if (!_current(epoch)) return;
       setState(() {
         _session(result);
-        if (type == 'manual') {
+        if (type == 'manual' && result is! Map) {
           _manual = data['enabled'] == true;
-          _tookControl = _manual;
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _error = tr("模拟器未能完成操作。"));
+      if (_current(epoch)) {
+        setState(() => _error = tr("模拟器未能完成操作。"));
+      }
     } finally {
-      if (mounted) {
+      if (_current(epoch)) {
         setState(() => _busy = false);
         _nextList = null;
         unawaited(_poll());
       }
     }
+  }
+
+  Future<void> _toggleControl() async {
+    final enabled = !_manual;
+    if (enabled) _claimedControl = true;
+    final request = _operate('manual', {
+      'enabled': enabled,
+      if (enabled) 'owner': _controlOwner,
+    });
+    _controlRequest = request;
+    await request;
+    if (identical(_controlRequest, request)) _controlRequest = null;
   }
 
   Future<void> _act(Json action) async {
@@ -200,6 +270,8 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   }
 
   Future<void> _typeText() async {
+    final epoch = _epoch;
+    final device = _key(_selected);
     var text = "";
     final value = await showDialog<String>(
       context: context,
@@ -223,7 +295,10 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (mounted && value != null && value.isNotEmpty) {
+    if (_current(epoch) &&
+        device == _key(_selected) &&
+        value != null &&
+        value.isNotEmpty) {
       await _act({'type': 'text', 'text': value});
     }
   }
@@ -314,8 +389,12 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     return Scaffold(
       appBar: DetailBar(title: tr("模拟器")),
       body: SafeArea(
-        child: _loading
+        child: _link == null
+            ? Center(child: Text(tr("电脑离线，重新连接后再试。")))
+            : _loading
             ? const Center(child: CircularProgressIndicator())
+            : !_supported && _error != null
+            ? Center(child: InlineNotice(_error!, danger: true))
             : !_supported
             ? Center(child: Text(tr("请更新电脑端以使用模拟器。")))
             : Padding(
@@ -368,11 +447,13 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
                           ),
                       ],
                     ),
-                    if (_agentEnabled)
+                    if (_controlBlocked)
+                      InlineNotice(tr("另一个会话正在操作此模拟器。"))
+                    else if (_agentEnabled || _manual)
                       TextButton(
-                        onPressed: _busy
+                        onPressed: _busy || _selected == null
                             ? null
-                            : () => _operate('manual', {'enabled': !_manual}),
+                            : _toggleControl,
                         child: Text(tr(_manual ? "交还给 Agent" : "接管模拟器")),
                       ),
                     if ((_error ?? _pollError) case final error?)

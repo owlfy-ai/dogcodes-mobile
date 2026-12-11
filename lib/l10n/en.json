@@ -1304,6 +1304,7 @@
   "模拟器": "Simulator",
   "选择模拟器": "Choose a simulator",
   "模拟器未能完成操作。": "The simulator couldn’t complete the action.",
+  "另一个会话正在操作此模拟器。": "Another conversation is controlling this simulator.",
   "请更新电脑端以使用模拟器。": "Update the desktop app to use simulators.",
   "启动模拟器": "Start simulator",
   "接管模拟器": "Take control",

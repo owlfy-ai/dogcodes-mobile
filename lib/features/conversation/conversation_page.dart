@@ -738,12 +738,10 @@ class _ConversationPageState extends State<ConversationPage> {
                 t != null && (h.online || AppScope.of(context).runtime != null),
             onSelected: (v) async {
               if (v == 'device') {
-                final link = h.link;
-                if (link == null) return;
+                if (!h.online) return;
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) =>
-                        DevicePage(link: link, taskId: widget.taskId),
+                    builder: (_) => DevicePage(host: h, taskId: widget.taskId),
                   ),
                 );
               } else if (v == 'rename') {

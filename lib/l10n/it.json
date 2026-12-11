@@ -1300,6 +1300,7 @@
   "模拟器": "Simulatore",
   "选择模拟器": "Scegli un simulatore",
   "模拟器未能完成操作。": "Il simulatore non ha completato l’azione.",
+  "另一个会话正在操作此模拟器。": "Un’altra conversazione controlla il simulatore.",
   "请更新电脑端以使用模拟器。": "Aggiorna l’app desktop per usare i simulatori.",
   "启动模拟器": "Avvia il simulatore",
   "接管模拟器": "Prendi il controllo",
