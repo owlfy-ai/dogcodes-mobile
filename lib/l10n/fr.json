@@ -1300,5 +1300,16 @@
   "连接超时": "Délai de connexion dépassé",
   "服务器断开了连接": "Le serveur a fermé la connexion",
   "连接失败": "Échec de connexion",
-  "退出示例后，即可连接你自己的电脑": "Quittez l’exemple pour connecter votre ordinateur"
+  "退出示例后，即可连接你自己的电脑": "Quittez l’exemple pour connecter votre ordinateur",
+  "模拟器": "Simulateur",
+  "选择模拟器": "Choisir un simulateur",
+  "模拟器未能完成操作。": "Le simulateur n’a pas pu terminer l’action.",
+  "另一个会话正在操作此模拟器。": "Une autre conversation contrôle ce simulateur.",
+  "请更新电脑端以使用模拟器。": "Mettez à jour l’application de bureau pour utiliser les simulateurs.",
+  "启动模拟器": "Démarrer le simulateur",
+  "接管模拟器": "Prendre le contrôle",
+  "主屏幕": "Accueil",
+  "最近使用的应用": "Applications récentes",
+  "旋转屏幕": "Tourner l’écran",
+  "交还给 Agent": "Rendre à l’agent"
 }

@@ -12,6 +12,8 @@ import 'package:dogcodes_app/core/rtc_transport.dart';
 import 'package:dogcodes_app/core/security/secret_storage.dart';
 
 const fixture = String.fromEnvironment('DOGCODES_P2P_FIXTURE');
+const phoneEmulator = String.fromEnvironment('DOGCODES_TEST_ANDROID_SERIAL');
+
 Future<T> until<T>(Future<T?> Function() read) async => await (() async {
   while (true) {
     final result = await read();
@@ -94,7 +96,12 @@ void main() {
           final executor =
               (await link.call('registered_executors', null) as List).single;
           await link.call('subscribe_project', [0, project]);
-          final ops = MobileOperations(storage, link.hostId);
+          final binding = await runtime.hosts.read(link.hostId);
+          final ops = MobileOperations(
+            storage,
+            link.hostId,
+            bindingEpoch: binding!['bindingEpoch'] as String,
+          );
           // Crosses the 16KB SCTP boundary and exercises serialized Noise chunks.
           final prompt = 'phone p2p ${List.filled(17000, 'x').join()}';
           final sent = await ops.send(link, {
@@ -112,6 +119,45 @@ void main() {
           });
           expect(sent['state'], 'closed');
           final taskId = sent['resolution']['taskId'];
+          Future<void> exercisePreview() async {
+            if (phoneEmulator.isEmpty) return;
+            final device = {'platform': 'android', 'id': phoneEmulator};
+            await link.call('phone_use', [
+              taskId,
+              {'type': 'select', 'device': device},
+            ]);
+            final pending = link.events
+                .where(
+                  (e) =>
+                      e['method'] == 'phone_watch' &&
+                      e['event']?['device']?['id'] == phoneEmulator &&
+                      e['event']?['image'] is String,
+                )
+                .first
+                .timeout(const Duration(seconds: 45));
+            final watch = await link.call('phone_watch', [taskId, device]);
+            try {
+              final frame = await pending;
+              expect(frame['subscriptionId'], watch['subscriptionId']);
+              expect(
+                base64Decode(frame['event']['image']).length,
+                greaterThan(100),
+              );
+              expect(frame['event']['width'], greaterThan(100));
+              await link.call('phone_use', [
+                taskId,
+                {
+                  'type': 'act',
+                  'device': device,
+                  'action': {'type': 'key', 'key': 'home'},
+                },
+              ]);
+            } finally {
+              await link.call('unsubscribe', watch['subscriptionId']);
+            }
+          }
+
+          await exercisePreview();
           final approval = await until<Map<String, dynamic>>(() async {
             final list =
                 await link.call('pending_approvals', [taskId, 50]) as List;
@@ -150,6 +196,7 @@ void main() {
                 .single['approvalId'],
             approval['approvalId'],
           );
+          await exercisePreview();
           // Project subscriptions are connection-owned and must be recreated.
           await link.call('subscribe_project', [
             after['lastSequence'] ?? 0,

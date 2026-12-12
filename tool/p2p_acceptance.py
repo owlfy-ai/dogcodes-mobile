@@ -19,6 +19,8 @@ p.add_argument('--device', required=True, help='Booted iOS simulator UUID or emu
 p.add_argument('--flutter', default='flutter')
 p.add_argument('--server', type=Path, default=app.parent / 'dogcodes-server/target/debug/dogcodes-server')
 p.add_argument('--desktop', type=Path, default=app.parent / 'DogCodes-remote-control/target/debug/remote-acceptance')
+p.add_argument('--android-usb', action='store_true', help='Reach the isolated fixture from a USB Android phone via adb reverse')
+p.add_argument('--phone-use-emulator', help='Exercise Phone Use on this running test emulator on the PC')
 a = p.parse_args()
 
 def port():
@@ -32,12 +34,11 @@ with tempfile.TemporaryDirectory(prefix='dogcodes-p2p-') as directory, tempfile.
     pc.mkdir()
     (pc / '.remote-acceptance').touch()
     public, admin = port(), port()
-    origin = f'http://127.0.0.1:{public}'
+    host = 'localhost' if a.android_usb else '127.0.0.1'
+    origin = f'http://{host}:{public}'
     env = dict(os.environ, DOGCODES_LISTEN=f'127.0.0.1:{public}',
         DOGCODES_ADMIN_LISTEN=f'127.0.0.1:{admin}', DOGCODES_ADMIN_TOKEN=secrets.token_hex(32),
-        DOGCODES_DATABASE_URL=os.environ.get('DOGCODES_TEST_DATABASE_URL', 'postgres://dogcodes:local-development-only@127.0.0.1:55432/dogcodes'),
-        DOGCODES_REDIS_URL=os.environ.get('DOGCODES_TEST_REDIS_URL', 'redis://127.0.0.1:56379/'),
-        DOGCODES_NAMESPACE='p2p_' + secrets.token_hex(12),
+        DOGCODES_DATA_FILE=str(folder / 'server.sqlite3'),
         NO_PROXY='localhost,127.0.0.1,::1', no_proxy='localhost,127.0.0.1,::1')
     processes = []
     guard = threading.Lock()
@@ -73,11 +74,17 @@ with tempfile.TemporaryDirectory(prefix='dogcodes-p2p-') as directory, tempfile.
             self.wfile.write(data)
     setup = ThreadingHTTPServer(('127.0.0.1', 0), Setup)
     thread = threading.Thread(target=setup.serve_forever, daemon=True)
+    forwarded = []
     try:
+        if a.android_usb:
+            for tcp in [public, setup.server_port]:
+                endpoint = f'tcp:{tcp}'
+                subprocess.run(['adb', '-s', a.device, 'reverse', '--no-rebind', endpoint, endpoint], check=True)
+                forwarded.append(endpoint)
         processes.append(subprocess.Popen([str(a.server.resolve())], env=env, stdout=log, stderr=log))
         thread.start()
         defines = folder / 'defines.json'
-        defines.write_text(json.dumps({'DOGCODES_P2P_FIXTURE':f'http://127.0.0.1:{setup.server_port}{invitation_path}'}))
+        defines.write_text(json.dumps({'DOGCODES_P2P_FIXTURE':f'http://{host}:{setup.server_port}{invitation_path}', 'DOGCODES_TEST_ANDROID_SERIAL':a.phone_use_emulator or ''}))
         defines.chmod(0o600)
         subprocess.run([a.flutter, 'test', 'integration_test/p2p_test.dart', '-d', a.device,
             '--dart-define-from-file=' + str(defines)], cwd=app, env=env, check=True, timeout=1500)
@@ -86,7 +93,10 @@ with tempfile.TemporaryDirectory(prefix='dogcodes-p2p-') as directory, tempfile.
         print('Isolated P2P acceptance failed; inspect the Flutter test error above.')
         raise
     finally:
-        setup.shutdown()
+        for endpoint in forwarded:
+            subprocess.run(['adb', '-s', a.device, 'reverse', '--remove', endpoint], check=False)
+        if thread.is_alive():
+            setup.shutdown()
         setup.server_close()
         for process in reversed(processes):
             if process.poll() is None:

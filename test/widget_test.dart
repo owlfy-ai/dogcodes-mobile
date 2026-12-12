@@ -22,8 +22,9 @@ class FakeLink implements HostLink {
   Stream<Map<String, dynamic>> get events => _events.stream;
   @override
   Future<void> close() async => _events.close();
+  void notify(Map<String, dynamic> message) => _events.add(message);
   void push(Map<String, dynamic> envelope) =>
-      _events.add({'type': 'event', 'event': envelope});
+      notify({'type': 'event', 'event': envelope});
 
   static final now = DateTime.now().toUtc().toIso8601String();
   static final executor = {

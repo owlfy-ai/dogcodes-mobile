@@ -20,6 +20,7 @@ import 'computer_use_banner.dart';
 import 'composer_state.dart';
 import 'composer_attachments.dart';
 import '../sessions/session_menu.dart';
+import '../tools/device_page.dart';
 
 /// 02 对话: streamed timeline, tool activity, approvals and the composer.
 /// Leaving this page never stops the task on the PC.
@@ -736,7 +737,14 @@ class _ConversationPageState extends State<ConversationPage> {
             enabled:
                 t != null && (h.online || AppScope.of(context).runtime != null),
             onSelected: (v) async {
-              if (v == 'rename') {
+              if (v == 'device') {
+                if (!h.online) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => DevicePage(host: h, taskId: widget.taskId),
+                  ),
+                );
+              } else if (v == 'rename') {
                 await _rename();
               } else if (v == 'delete') {
                 await _delete();
@@ -750,6 +758,11 @@ class _ConversationPageState extends State<ConversationPage> {
                   SessionRef(h, t),
                   notifications: AppScope.of(context).runtime != null,
                 ),
+              PopupMenuItem(
+                value: 'device',
+                enabled: h.online && h.link != null && t != null,
+                child: Text(tr("模拟器")),
+              ),
               const PopupMenuDivider(),
               PopupMenuItem(
                 value: 'rename',
