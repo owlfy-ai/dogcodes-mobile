@@ -13,11 +13,14 @@ class DeviceHost extends FakeLink {
   DeviceHost({
     required this.supported,
     this.ready = false,
+    this.streaming = false,
     this.deviceName = 'Pixel',
   }) : super('macbook-pro-host');
 
   final bool supported;
-  final bool ready;
+  final bool ready, streaming;
+  final watched = <String>[];
+  final ended = <String>[];
   final String deviceName;
   final deviceCalls = <Map<String, dynamic>>[];
   bool selected = false;
@@ -33,7 +36,18 @@ class DeviceHost extends FakeLink {
       probes++;
       return {
         'workspaceMethods': [if (supported) 'phone_use'],
+        'workspaceStreams': [if (streaming) 'phone_watch'],
       };
+    }
+    if (method == 'phone_watch') {
+      expect(params, ['conversation', device]);
+      final id = 'watch-${watched.length}';
+      watched.add(id);
+      return {'subscriptionId': id};
+    }
+    if (method == 'unsubscribe') {
+      ended.add(params as String);
+      return null;
     }
     if (method != 'phone_use') return super.call(method, params);
     expect((params as List).first, 'conversation');
@@ -123,6 +137,33 @@ void main() {
     final count = host.deviceCalls.length;
     await t.pump(const Duration(seconds: 3));
     expect(host.deviceCalls.length, count);
+    hub.dispose();
+  });
+
+  testWidgets('subscribes, ignores unrelated frames and releases the stream', (
+    t,
+  ) async {
+    final host = DeviceHost(supported: true, ready: true, streaming: true)
+      ..selected = true;
+    final hub = await openDevice(t, host);
+    await t.pump();
+    expect(host.watched, ['watch-0']);
+    void send(String id) => host.notify({
+      'type': 'notification',
+      'method': 'phone_watch',
+      'subscriptionId': id,
+      'event': DeviceHost.frame('pushed'),
+    });
+    send('another');
+    await t.pump();
+    expect(find.byType(Image), findsNothing);
+    send('watch-0');
+    await t.pump();
+    expect(find.byType(Image), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+    expect(host.deviceCalls.any((call) => call['type'] == 'frame'), isFalse);
+    await t.pumpWidget(const SizedBox());
+    expect(host.ended, ['watch-0']);
     hub.dispose();
   });
 

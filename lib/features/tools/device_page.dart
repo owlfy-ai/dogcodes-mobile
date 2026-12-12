@@ -36,6 +36,10 @@ class _DevicePageState extends State<DevicePage>
   bool _claimedControl = false;
   Future<void>? _controlRequest;
   Object? _pollToken;
+  bool _watchAvailable = false;
+  Object? _watchToken;
+  String? _watchId;
+  StreamSubscription<Json>? _watchEvents;
   int? _pointer;
   Offset? _start;
   DateTime? _nextList;
@@ -74,6 +78,8 @@ class _DevicePageState extends State<DevicePage>
   void onWorkspaceConnectionChanged() {
     final link = workspaceHost.online ? workspaceHost.link : null;
     final epoch = ++_epoch;
+    _stopPreview();
+    _watchAvailable = false;
     _link = link;
     _timer?.cancel();
     _pollToken = null;
@@ -90,12 +96,13 @@ class _DevicePageState extends State<DevicePage>
 
   @override
   void dispose() {
+    _stopPreview();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     final link = _link;
     final request = _controlRequest;
     if (link != null && (_claimedControl || request != null)) {
-      unawaited(_release(link, request));
+      unawaited(_release(link, widget.taskId, request));
     }
     super.dispose();
   }
@@ -104,16 +111,24 @@ class _DevicePageState extends State<DevicePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
     if (!_active) {
+      _stopPreview();
       _timer?.cancel();
     } else if (_supported && !_loading) {
       unawaited(_poll());
     }
   }
 
-  Future<void> _release(HostLink link, Future<void>? request) async {
+  Future<void> _release(
+    HostLink link,
+    String taskId,
+    Future<void>? request,
+  ) async {
     try {
       await request;
-      await _call(link, 'manual', {'enabled': false, 'owner': _controlOwner});
+      await link.call('phone_use', [
+        taskId,
+        {'type': 'manual', 'enabled': false, 'owner': _controlOwner},
+      ]);
     } catch (_) {
       // The user can return control to the agent after reconnecting.
     }
@@ -126,6 +141,10 @@ class _DevicePageState extends State<DevicePage>
       final caps = await link.call('remote_capabilities', null);
       if (!_current(epoch)) return;
       setState(() {
+        _watchAvailable =
+            caps is Map &&
+            caps['workspaceStreams'] is List &&
+            (caps['workspaceStreams'] as List).contains('phone_watch');
         _supported =
             caps is Map &&
             caps['workspaceMethods'] is List &&
@@ -147,6 +166,7 @@ class _DevicePageState extends State<DevicePage>
     if (state is! Map) return;
     if (state['selected'] == null ||
         _key(_selected) != _key(state['selected'])) {
+      _stopPreview();
       _image = null;
       _version = null;
       _pointer = null;
@@ -158,6 +178,90 @@ class _DevicePageState extends State<DevicePage>
     _agentEnabled = state['agentEnabled'] == true;
     _manual = state['manual'] == true;
     _controlBlocked = state['controlBlocked'] == true;
+  }
+
+  void _acceptFrame(Map frame) {
+    if (_key(frame['device']) != _key(_selected) || frame['image'] is! String) {
+      return;
+    }
+    final bytes = base64Decode(frame['image'] as String);
+    setState(() {
+      _image = bytes;
+      _version = frame['version'] as String?;
+      _width = frame['width'] as int;
+      _height = frame['height'] as int;
+      _pollError = null;
+    });
+  }
+
+  Future<void> _unsubscribe(HostLink link, String id) async {
+    try {
+      await link.call('unsubscribe', id);
+    } catch (_) {
+      /* Closed transport. */
+    }
+  }
+
+  void _stopPreview() {
+    _watchToken = null;
+    unawaited(_watchEvents?.cancel());
+    _watchEvents = null;
+    final link = _link, id = _watchId;
+    _watchId = null;
+    if (link != null && id != null) unawaited(_unsubscribe(link, id));
+  }
+
+  Future<void> _startPreview(HostLink link) async {
+    final token = _watchToken = Object();
+    final task = widget.taskId;
+    final early = <String, Json>{};
+    void event(Json message) {
+      if (!mounted || !identical(token, _watchToken)) return;
+      if (message['method'] != 'phone_watch' &&
+          message['type'] != 'subscription_ended') {
+        return;
+      }
+      if (_watchId == null) {
+        final id = message['subscriptionId'];
+        if (id is String) {
+          if (early.length >= 4 && !early.containsKey(id)) {
+            early.remove(early.keys.first);
+          }
+          early[id] = message;
+        }
+        return;
+      }
+      if (message['subscriptionId'] != _watchId) return;
+      if (message['type'] == 'subscription_ended') {
+        _stopPreview();
+        _watchAvailable = false;
+      } else if (message['event'] case final Map frame) {
+        if (frame['error'] != null) {
+          setState(() => _pollError = tr("模拟器未能完成操作。"));
+        } else {
+          _acceptFrame(frame);
+        }
+      }
+    }
+
+    _watchEvents = link.events.listen(event);
+    try {
+      final reply = await link.call('phone_watch', [task, _selected]);
+      final id = reply['subscriptionId'] as String;
+      if (!mounted || !identical(token, _watchToken)) {
+        await _unsubscribe(link, id);
+        return;
+      }
+      _watchId = id;
+      final buffered = early.remove(id);
+      early.clear();
+      if (buffered != null) event(buffered);
+    } catch (_) {
+      if (identical(token, _watchToken)) {
+        _stopPreview();
+        _watchAvailable = false;
+      }
+    }
   }
 
   Future<void> _poll() async {
@@ -189,22 +293,19 @@ class _DevicePageState extends State<DevicePage>
         _nextList = now.add(const Duration(seconds: 2));
       }
       if (!_busy && _device?['ready'] == true && _active) {
-        final frame =
-            await _call(link, 'frame', {'previous': _version, 'preview': true})
-                as Map;
-        if (!_current(epoch)) return;
-        if (_key(frame['device']) == _key(_selected) &&
-            frame['image'] is String) {
-          final bytes = base64Decode(frame['image'] as String);
-          setState(() {
-            _image = bytes;
-            _version = frame['version'] as String?;
-            _width = frame['width'] as int;
-            _height = frame['height'] as int;
-          });
+        if (_watchAvailable) {
+          if (_watchToken == null) unawaited(_startPreview(link));
+        } else {
+          final frame =
+              await _call(link, 'frame', {
+                    'previous': _version,
+                    'preview': true,
+                  })
+                  as Map;
+          if (_current(epoch)) _acceptFrame(frame);
         }
       }
-      if (_current(epoch) && _pollError != null) {
+      if (_current(epoch) && !_watchAvailable && _pollError != null) {
         setState(() => _pollError = null);
       }
     } catch (_) {
@@ -216,7 +317,10 @@ class _DevicePageState extends State<DevicePage>
         _pollToken = null;
         if (mounted && _active) {
           _timer?.cancel();
-          _timer = Timer(const Duration(milliseconds: 240), _poll);
+          _timer = Timer(
+            Duration(milliseconds: _watchAvailable ? 900 : 240),
+            _poll,
+          );
         }
       }
     }
